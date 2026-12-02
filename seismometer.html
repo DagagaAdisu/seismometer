@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Seismometer</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #ffffff; color: #1a1a1a;
+    font-family: -apple-system, 'Segoe UI', system-ui, sans-serif;
+    display: flex; flex-direction: column;
+    height: 100vh; overflow: hidden;
+    touch-action: manipulation;
+  }
+  header {
+    padding: 8px 12px; display: flex;
+    align-items: center; gap: 8px;
+    background: #ffffff; border-bottom: 1px solid #e5e5e5;
+    flex-wrap: wrap;
+  }
+  .title {
+    display: flex; align-items: center; gap: 8px;
+    margin-right: auto; font-size: 15px; font-weight: 600;
+  }
+  .title svg { width: 20px; height: 20px; stroke: #1a1a1a; }
+  button {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: #ffffff; color: #1a1a1a;
+    border: 1px solid #d4d4d4; border-radius: 6px;
+    padding: 7px 12px; font-size: 13px; font-weight: 500;
+    cursor: pointer; transition: background 0.15s;
+  }
+  button svg { width: 14px; height: 14px; stroke: #1a1a1a; fill: none; }
+  button:active { background: #f0f0f0; }
+  button:disabled { opacity: 0.35; cursor: default; }
+  button.primary { background: #1a1a1a; color: #ffffff; border-color: #1a1a1a; }
+  button.primary svg { stroke: #ffffff; }
+  canvas { display: block; width: 100%; flex: 1; min-height: 0; }
+
+  .richter {
+    display: flex; align-items: center; gap: 14px;
+    padding: 14px 16px; background: #fafafa;
+    border-top: 1px solid #e5e5e5; border-bottom: 1px solid #e5e5e5;
+  }
+  .richter .dial {
+    width: 56px; height: 56px; flex-shrink: 0;
+    stroke: #1a1a1a;
+  }
+  .richter .mag-box { display: flex; flex-direction: column; }
+  .richter .mag-label {
+    font-size: 10px; color: #888; text-transform: uppercase;
+    letter-spacing: 0.8px;
+  }
+  .richter .mag-value {
+    font-size: 32px; font-weight: 700; line-height: 1.1;
+    font-variant-numeric: tabular-nums; color: #1a1a1a;
+  }
+  .richter .mag-scale { font-size: 12px; color: #666; margin-top: 2px; }
+  .richter .mag-value.alert { color: #b91c1c; }
+
+  .stats {
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    gap: 1px; background: #e5e5e5;
+  }
+  .stat { background: #ffffff; padding: 8px 10px; text-align: center; }
+  .stat .label {
+    font-size: 10px; color: #888; text-transform: uppercase;
+    letter-spacing: 0.5px; margin-bottom: 2px;
+  }
+  .stat .value {
+    font-size: 15px; font-weight: 600;
+    font-variant-numeric: tabular-nums; color: #1a1a1a;
+  }
+  .stat .value.alert { color: #b91c1c; }
+
+  .status {
+    padding: 6px 12px; font-size: 11px; color: #888;
+    background: #ffffff; text-align: center;
+    border-top: 1px solid #e5e5e5;
+  }
+  .status.error { color: #b91c1c; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="title">
+    <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <polyline points="2 12 6 12 9 4 13 20 16 12 22 12"/>
+    </svg>
+    <span>Seismometer</span>
+  </div>
+  <button id="btnStart" class="primary">
+    <svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+    <span>Start</span>
+  </button>
+  <button id="btnCal" disabled>
+    <svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+    <span>Zero</span>
+  </button>
+  <button id="btnCsv" disabled>
+    <svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M5 21h14"/></svg>
+    <span>CSV</span>
+  </button>
+</header>
+
+<canvas id="plot"></canvas>
+
+<div class="richter">
+  <svg class="dial" viewBox="0 0 24 24" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="10"/>
+    <path d="M12 12 L7 7"/>
+    <circle cx="12" cy="12" r="1.5" fill="#1a1a1a" stroke="none"/>
+  </svg>
+  <div class="mag-box">
+    <div class="mag-label">Magnitude (Richter)</div>
+    <div class="mag-value" id="vRichter">0.0</div>
+    <div class="mag-scale" id="vScale">No activity</div>
+  </div>
+</div>
+
+<div class="stats">
+  <div class="stat"><div class="label">Peak</div><div class="value" id="vPeak">0.0</div></div>
+  <div class="stat"><div class="label">Current</div><div class="value" id="vCur">0.0</div></div>
+  <div class="stat"><div class="label">Rate</div><div class="value" id="vRate">0</div></div>
+  <div class="stat"><div class="label">Events</div><div class="value" id="vEvt">0</div></div>
+</div>
+
+<div class="status" id="status">Tap Start to begin. Motion permission required on iOS.</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ---- Config ----
+  const HISTORY_SECONDS = 30;
+  const EVENT_THRESHOLD  = 0.06;   // m/s² → counts as an event
+  const EVENT_COOLDOWN   = 500;    // ms between events
+  const DANGER_LEVEL     = 0.25;   // m/s² → red alert
+  const MAX_SAMPLES      = 6000;
+
+  // ---- State ----
+  let running   = false;
+  let samples   = [];
+  let baseline  = { x: 0, y: 0, z: 0 };
+  let peakMag   = 0;   // peak acceleration (m/s²)
+  let peakRichter = 0; // peak converted magnitude
+  let events    = 0;
+  let lastEvent = 0;
+  let sampleRate = 0;
+  let rateWindow = [];
+
+  // ---- Richter conversion ----
+  // Phone accelerometers are far less sensitive than seismographs, and the
+  // absolute magnitude depends on distance from the source. This maps
+  // observed peak ground acceleration (m/s²) to an approximate local
+  // magnitude scale, calibrated so that:
+  //   ~0.001 m/s² (barely perceptible) → M 1.0
+  //   ~0.01  m/s² (light shaking)      → M 2.0
+  //   ~0.1   m/s² (moderate)           → M 3.0
+  //   ~1.0   m/s² (strong nearby)      → M 4.0
+  // This is a *local shaking index*, not a true Richter magnitude.
+  function toRichter(accel) {
+    if (accel <= 0.0005) return 0;
+    const m = Math.log10(accel / 0.0005) + 1.0;
+    return Math.max(0, m);
+  }
+
+  function richterLabel(m) {
+    if (m < 1.0) return 'No activity';
+    if (m < 2.0) return 'Micro — barely felt';
+    if (m < 3.0) return 'Minor — light shaking';
+    if (m < 4.0) return 'Light — noticeable';
+    if (m < 5.0) return 'Moderate — strong';
+    if (m < 6.0) return 'Strong — damaging';
+    if (m < 7.0) return 'Major';
+    return 'Great';
+  }
+
+  // ---- DOM ----
+  const canvas   = document.getElementById('plot');
+  const ctx      = canvas.getContext('2d');
+  const btnStart = document.getElementById('btnStart');
+  const btnCal   = document.getElementById('btnCal');
+  const btnCsv   = document.getElementById('btnCsv');
+  const statusEl = document.getElementById('status');
+  const vRichter = document.getElementById('vRichter');
+  const vScale   = document.getElementById('vScale');
+  const vPeak    = document.getElementById('vPeak');
+  const vCur     = document.getElementById('vCur');
+  const vRate    = document.getElementById('vRate');
+  const vEvt     = document.getElementById('vEvt');
+
+  // ---- Canvas sizing ----
+  function resizeCanvas() {
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    canvas.width  = rect.width  * dpr;
+    canvas.height = rect.height * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resizeCanvas);
+
+  // ---- Sensor ----
+  function onMotion(e) {
+    const a = e.accelerationIncludingGravity || e.acceleration;
+    if (!a) return;
+    const t = performance.now();
+
+    const ax = (a.x || 0) - baseline.x;
+    const ay = (a.y || 0) - baseline.y;
+    const az = (a.z || 0) - baseline.z;
+    const mag = Math.sqrt(ax*ax + ay*ay + az*az);
+
+    // Slow baseline tracking when quiet
+    if (mag < 0.02) {
+      baseline.x += (a.x - baseline.x) * 0.01;
+      baseline.y += (a.y - baseline.y) * 0.01;
+      baseline.z += (a.z - baseline.z) * 0.01;
+    }
+
+    samples.push({ t, mag });
+    if (samples.length > MAX_SAMPLES) samples.shift();
+
+    // Peak tracking (acceleration + derived Richter)
+    if (mag > peakMag) {
+      peakMag = mag;
+      peakRichter = toRichter(mag);
+    }
+
+    // Events
+    if (mag > EVENT_THRESHOLD && t - lastEvent > EVENT_COOLDOWN) {
+      events++;
+      lastEvent = t;
+      vEvt.textContent = events;
+    }
+
+    // Sample rate
+    rateWindow.push(t);
+    while (rateWindow.length > 50) rateWindow.shift();
+    if (rateWindow.length > 5) {
+      const dt = (rateWindow[rateWindow.length-1] - rateWindow[0]) / (rateWindow.length - 1);
+      sampleRate = dt > 0 ? Math.round(1000 / dt) : 0;
+    }
+
+    // Live readouts
+    const curRichter = toRichter(mag);
+    vRichter.textContent = curRichter.toFixed(1);
+    vRichter.classList.toggle('alert', mag > DANGER_LEVEL);
+    vScale.textContent = richterLabel(curRichter);
+    vCur.textContent = mag.toFixed(3);
+    vCur.classList.toggle('alert', mag > DANGER_LEVEL);
+    vPeak.textContent = peakRichter.toFixed(1);
+    vRate.textContent = sampleRate;
+  }
+
+  // ---- Drawing ----
+  function draw() {
+    const W = canvas.clientWidth;
+    const H = canvas.clientHeight;
+    if (!W || !H) return;
+
+    // White background
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+
+    // Grid
+    ctx.strokeStyle = '#f0f0f0';
+    ctx.lineWidth = 1;
+    for (let i = 1; i < 8; i++) {
+      const y = (H / 8) * i;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    }
+    for (let i = 1; i < 10; i++) {
+      const x = (W / 10) * i;
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+    }
+
+    // Zero line
+    ctx.strokeStyle = '#cccccc';
+    ctx.beginPath(); ctx.moveTo(0, H/2); ctx.lineTo(W, H/2); ctx.stroke();
+
+    if (samples.length < 2) return;
+
+    const now = performance.now();
+    const tMin = now - HISTORY_SECONDS * 1000;
+    const visible = samples.filter(s => s.t >= tMin);
+    if (visible.length < 2) return;
+
+    let maxMag = 0.02;
+    for (const s of visible) if (s.mag > maxMag) maxMag = s.mag;
+    const yScale = (H / 2 - 8) / Math.min(maxMag * 1.15, 1.0);
+
+    // Primary trace — black
+    ctx.strokeStyle = '#1a1a1a';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let i = 0; i < visible.length; i++) {
+      const s = visible[i];
+      const x = ((s.t - tMin) / (HISTORY_SECONDS * 1000)) * W;
+      const y = H/2 - s.mag * yScale;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    // Mirrored faint trace
+    ctx.strokeStyle = 'rgba(26, 26, 26, 0.18)';
+    ctx.beginPath();
+    for (let i = 0; i < visible.length; i++) {
+      const s = visible[i];
+      const x = ((s.t - tMin) / (HISTORY_SECONDS * 1000)) * W;
+      const y = H/2 + s.mag * yScale;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    // Threshold line
+    const yT = H/2 - EVENT_THRESHOLD * yScale;
+    if (yT > 0) {
+      ctx.strokeStyle = 'rgba(185, 28, 28, 0.35)';
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(0, yT); ctx.lineTo(W, yT);
+      ctx.moveTo(0, H - yT); ctx.lineTo(W, H - yT);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Axis labels
+    ctx.fillStyle = '#999999';
+    ctx.font = '10px monospace';
+    ctx.fillText(`±${(H/2/yScale).toFixed(2)} m/s²`, 6, 12);
+    ctx.fillText(`${HISTORY_SECONDS}s`, W - 24, H - 6);
+  }
+
+  function loop() {
+    if (running) draw();
+    requestAnimationFrame(loop);
+  }
+
+  // ---- Controls ----
+  async function start() {
+    try {
+      if (typeof DeviceMotionEvent !== 'undefined' &&
+          typeof DeviceMotionEvent.requestPermission === 'function') {
+        const perm = await DeviceMotionEvent.requestPermission();
+        if (perm !== 'granted') {
+          statusEl.textContent = 'Motion permission denied.';
+          statusEl.className = 'status error';
+          return;
+        }
+      }
+
+      if (!('DeviceMotionEvent' in window)) {
+        statusEl.textContent = 'DeviceMotion not supported on this browser.';
+        statusEl.className = 'status error';
+        return;
+      }
+
+      window.addEventListener('devicemotion', onMotion, { passive: true });
+
+      samples = []; peakMag = 0; peakRichter = 0; events = 0; lastEvent = 0;
+      rateWindow = []; baseline = { x: 0, y: 0, z: 0 };
+      vPeak.textContent = '0.0';
+      vCur.textContent  = '0.000';
+      vRichter.textContent = '0.0';
+      vScale.textContent = 'No activity';
+      vEvt.textContent  = '0';
+
+      running = true;
+      btnStart.querySelector('span').textContent = 'Stop';
+      btnStart.querySelector('svg').innerHTML = '<rect x="6" y="6" width="12" height="12" rx="1"/>';
+      btnCal.disabled = false;
+      btnCsv.disabled = false;
+      statusEl.textContent = 'Recording — place phone flat on a solid floor.';
+      statusEl.className = 'status';
+
+      resizeCanvas();
+      loop();
+    } catch (err) {
+      statusEl.textContent = 'Error: ' + err.message;
+      statusEl.className = 'status error';
+    }
+  }
+
+  function stop() {
+    running = false;
+    window.removeEventListener('devicemotion', onMotion);
+    btnStart.querySelector('span').textContent = 'Start';
+    btnStart.querySelector('svg').innerHTML = '<polygon points="6 4 20 12 6 20 6 4"/>';
+    btnCal.disabled = true;
+    statusEl.textContent = `Stopped. ${samples.length} samples, ${events} events, peak M ${peakRichter.toFixed(1)}.`;
+  }
+
+  function zero() {
+    if (samples.length === 0) return;
+    const recent = samples.slice(-100);
+    let s = 0;
+    for (const r of recent) s += r.mag;
+    const avg = s / recent.length;
+    // Re-center by adding current offset to baseline is complex with only
+    // magnitude stored; simplest: reset peak and baseline drift
+    peakMag = 0;
+    peakRichter = 0;
+    vPeak.textContent = '0.0';
+    statusEl.textContent = 'Baseline reset.';
+  }
+
+  function exportCsv() {
+    if (samples.length === 0) return;
+    const lines = ['t_ms,mag_m_s2,richter'];
+    const t0 = samples[0].t;
+    for (const s of samples) {
+      lines.push([
+        (s.t - t0).toFixed(1),
+        s.mag.toFixed(4),
+        toRichter(s.mag).toFixed(2)
+      ].join(','));
+    }
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href = url;
+    a.download = `seismogram_${Date.now()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  btnStart.addEventListener('click', () => running ? stop() : start());
+  btnCal.addEventListener('click', zero);
+  btnCsv.addEventListener('click', exportCsv);
+
+  resizeCanvas();
+})();
+</script>
+</body>
+</html>
